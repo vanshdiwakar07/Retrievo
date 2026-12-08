@@ -1,42 +1,30 @@
 'use strict';
 
-const KEY = 'retrievo_items_v1';
+// Supabase browser configuration. The publishable key is intended for browser use;
+// database access is protected by the Row Level Security policies in supabase_setup.sql.
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const demo = [
-    { id: 'd1', type: 'found', name: 'Blue Water Bottle', category: 'Other', date: '2026-10-06', location: 'Central Library', description: 'Blue reusable bottle found near the reading tables.', reporter: 'Demo Student', email: 'demo@example.com', phone: '9000000001', status: 'active' },
-    { id: 'd2', type: 'lost', name: 'Black Wireless Earbuds', category: 'Electronics', date: '2026-10-04', location: 'Computer Lab 2', description: 'Small black earbuds case. Verify details with the owner.', reporter: 'Demo Student', email: 'demo@example.com', phone: '9000000002', status: 'active' },
-    { id: 'd3', type: 'found', name: 'Green Notebook', category: 'Books & Notes', date: '2026-10-03', location: 'Block B, Room 104', description: 'Notebook found after a lecture.', reporter: 'Demo Student', email: 'demo@example.com', phone: '9000000003', status: 'active' },
-    { id: 'd4', type: 'lost', name: 'Card Holder', category: 'Wallets & Cards', date: '2026-10-02', location: 'Cafeteria', description: 'Dark card holder. Do not share card numbers.', reporter: 'Demo Student', email: 'demo@example.com', phone: '9000000004', status: 'active' },
-    { id: 'd5', type: 'found', name: 'Two Keys on Keychain', category: 'Keys', date: '2026-10-01', location: 'Sports Ground Entrance', description: 'Small keychain found near the entrance.', reporter: 'Demo Student', email: 'demo@example.com', phone: '9000000005', status: 'active' },
-    { id: 'd6', type: 'lost', name: 'Grey Laptop Sleeve', category: 'Bags', date: '2026-09-29', location: 'Study Lounge', description: 'Grey laptop sleeve possibly left beside a desk.', reporter: 'Demo Student', email: 'demo@example.com', phone: '9000000006', status: 'active' }
-];
+const SUPABASE_URL = 'https://ynichttburiloeraisqp.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_vWjSIy0tYabm1O-mHY0_qw_--oBNURO';
+const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
 const $ = id => document.getElementById(id);
 const dlg = $('modal');
+const authDlg = $('auth-modal');
+let currentUser = null;
+let items = [];
+let authMode = 'signin';
+let loading = false;
+
 const icons = {
     'Electronics': '🎧', 'Books & Notes': '📚', 'Wallets & Cards': '👛',
     'Keys': '🔑', 'Bags': '🎒', 'Clothing': '🧥', 'Other': '📦'
 };
 
-function loadItems() {
-    try {
-        const saved = JSON.parse(localStorage.getItem(KEY));
-        return Array.isArray(saved) ? saved : demo.map(item => ({ ...item }));
-    } catch {
-        return demo.map(item => ({ ...item }));
-    }
-}
-
-let items = loadItems();
-
 function esc(value) {
     return String(value ?? '').replace(/[&<>"']/g, char => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     })[char]);
-}
-
-function persist() {
-    localStorage.setItem(KEY, JSON.stringify(items));
 }
 
 function dateText(value) {
@@ -46,17 +34,38 @@ function dateText(value) {
     });
 }
 
+function toast(message) {
+    const element = $('toast');
+    element.textContent = message;
+    element.classList.add('show');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => element.classList.remove('show'), 3000);
+}
+
 function setDateLimits() {
     const dateInput = $('date');
     const today = new Date();
-    const localToday = [
-        today.getFullYear(),
-        String(today.getMonth() + 1).padStart(2, '0'),
-        String(today.getDate()).padStart(2, '0')
-    ].join('-');
+    const localToday = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
     dateInput.min = '2026-01-01';
     dateInput.max = localToday;
     dateInput.value = localToday;
+}
+
+function normalizeItem(row) {
+    return {
+        id: row.id,
+        user_id: row.user_id,
+        type: String(row.type || '').toLowerCase(),
+        name: row.name || '',
+        category: row.category || 'Other',
+        date: row.date || '',
+        location: row.location || '',
+        description: row.description || '',
+        reporter: row.reporter_name || 'Retrievo user',
+        email: row.contact_email || '',
+        phone: row.phone || '',
+        status: String(row.status || 'active').toLowerCase()
+    };
 }
 
 function render() {
@@ -67,8 +76,7 @@ function render() {
 
     const visibleItems = items
         .filter(item =>
-            (!query || [item.name, item.location, item.description, item.category, item.reporter]
-                .join(' ').toLowerCase().includes(query)) &&
+            (!query || [item.name, item.location, item.description, item.category, item.reporter].join(' ').toLowerCase().includes(query)) &&
             (type === 'all' || item.type === type) &&
             (category === 'all' || item.category === category) &&
             (status === 'all' || item.status === status)
@@ -89,7 +97,7 @@ function render() {
             <div class="meta">⌖ ${esc(item.location)} &nbsp; · &nbsp; ◷ ${dateText(item.date)}</div>
             <div class="actions">
                 <button class="secondary" data-act="view" data-id="${esc(item.id)}">View details</button>
-                ${item.status === 'active' ? `<button data-act="return" data-id="${esc(item.id)}">Mark returned</button>` : ''}
+                ${item.status === 'active' && item.user_id === currentUser?.id ? `<button data-act="return" data-id="${esc(item.id)}">Mark returned</button>` : ''}
             </div>
         </article>
     `).join('');
@@ -102,7 +110,113 @@ function render() {
     $('returned-count').textContent = items.filter(item => item.status === 'returned').length;
 }
 
+async function loadItems() {
+    if (!currentUser) {
+        items = [];
+        render();
+        return;
+    }
+    loading = true;
+    $('grid').innerHTML = '<p class="note">Loading campus reports…</p>';
+    const { data, error } = await supabase
+        .from('items')
+        .select('id,user_id,name,category,type,description,location,date,phone,status,reporter_name,contact_email,created_at')
+        .order('created_at', { ascending: false });
+    loading = false;
+    if (error) {
+        console.error('Supabase load error:', error);
+        toast(`Could not load reports: ${error.message}`);
+        items = [];
+    } else {
+        items = (data || []).map(normalizeItem);
+    }
+    render();
+}
+
+function updateAuthUI() {
+    $('auth-button').textContent = currentUser ? 'Sign out' : 'Sign in';
+    $('user-label').textContent = currentUser ? (currentUser.email || 'Signed in') : 'Sign in to view campus reports';
+    $('user-label').hidden = false;
+    ['open-report', 'add-report', 'lost-btn', 'found-btn'].forEach(id => {
+        $(id).disabled = !currentUser;
+        $(id).title = currentUser ? '' : 'Sign in to report an item';
+    });
+    $('report-note').textContent = currentUser
+        ? 'Reports are shared with authenticated Retrievo users. Do not enter sensitive personal information.'
+        : 'Sign in to submit a report.';
+}
+
+function openAuth(mode = 'signin') {
+    authMode = mode;
+    $('auth-title').textContent = mode === 'signup' ? 'Create your Retrievo account' : 'Sign in to Retrievo';
+    $('auth-submit').textContent = mode === 'signup' ? 'Create account' : 'Sign in';
+    $('auth-name-wrap').hidden = mode !== 'signup';
+    $('auth-switch').textContent = mode === 'signup' ? 'Already have an account? Sign in' : 'New to Retrievo? Create an account';
+    $('auth-form').reset();
+    authDlg.showModal();
+}
+
+async function handleAuthSubmit(event) {
+    event.preventDefault();
+    const email = $('auth-email').value.trim();
+    const password = $('auth-password').value;
+    const submit = $('auth-submit');
+    submit.disabled = true;
+    try {
+        if (authMode === 'signup') {
+            const fullName = $('auth-name').value.trim();
+            if (!fullName) throw new Error('Please enter your full name.');
+            const { data, error } = await supabase.auth.signUp({
+                email,
+                password,
+                options: { data: { full_name: fullName } }
+            });
+            if (error) throw error;
+            authDlg.close();
+            if (data.session) {
+                currentUser = data.user;
+                updateAuthUI();
+                await loadItems();
+                toast('Account created. Welcome to Retrievo!');
+            } else {
+                toast('Account created. Check your email to confirm, then sign in.');
+                openAuth('signin');
+            }
+        } else {
+            const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+            if (error) throw error;
+            currentUser = data.user;
+            authDlg.close();
+            updateAuthUI();
+            await loadItems();
+            toast('Signed in successfully.');
+        }
+    } catch (error) {
+        toast(error.message || 'Authentication failed.');
+    } finally {
+        submit.disabled = false;
+    }
+}
+
+async function signOut() {
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+        toast(error.message);
+        return;
+    }
+    currentUser = null;
+    items = [];
+    updateAuthUI();
+    render();
+    toast('You have signed out.');
+}
+
 function openForm(type = 'lost') {
+    if (!currentUser) {
+        openAuth('signin');
+        toast('Sign in before reporting an item.');
+        return;
+    }
     $('form').reset();
     $('item-type').value = type;
     $('modal-title').textContent = type === 'lost' ? 'Report a lost item' : 'Report a found item';
@@ -110,50 +224,24 @@ function openForm(type = 'lost') {
     dlg.showModal();
 }
 
-function toast(message) {
-    const element = $('toast');
-    element.textContent = message;
-    element.classList.add('show');
-    clearTimeout(toast.timer);
-    toast.timer = setTimeout(() => element.classList.remove('show'), 2600);
-}
-
-['search', 'type', 'category', 'status'].forEach(id => {
-    $(id).addEventListener(id === 'search' ? 'input' : 'change', render);
-});
-
-['open-report', 'add-report'].forEach(id => {
-    $(id).addEventListener('click', () => openForm());
-});
-$('lost-btn').addEventListener('click', () => openForm('lost'));
-$('found-btn').addEventListener('click', () => openForm('found'));
-$('close').addEventListener('click', () => dlg.close());
-$('cancel').addEventListener('click', () => dlg.close());
-
-$('item-type').addEventListener('change', event => {
-    $('modal-title').textContent = event.target.value === 'lost'
-        ? 'Report a lost item' : 'Report a found item';
-});
-
-$('form').addEventListener('submit', event => {
+async function submitReport(event) {
     event.preventDefault();
+    if (!currentUser) {
+        dlg.close();
+        openAuth('signin');
+        return;
+    }
 
     const phone = $('phone').value.trim();
     const date = $('date').value;
     const today = new Date();
-    const todayString = [
-        today.getFullYear(),
-        String(today.getMonth() + 1).padStart(2, '0'),
-        String(today.getDate()).padStart(2, '0')
-    ].join('-');
-
+    const todayString = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
     if (!/^[6-9]\d{9}$/.test(phone)) {
         $('phone').setCustomValidity('Enter a valid 10-digit Indian mobile number starting with 6–9.');
         $('phone').reportValidity();
         $('phone').setCustomValidity('');
         return;
     }
-
     if (date < '2026-01-01' || date > todayString) {
         $('date').setCustomValidity('Choose a date between 1 January 2026 and today.');
         $('date').reportValidity();
@@ -161,34 +249,34 @@ $('form').addEventListener('submit', event => {
         return;
     }
 
-    const item = {
-        id: 'i' + Date.now(),
-        type: $('item-type').value,
+    const payload = {
+        user_id: currentUser.id,
         name: $('name').value.trim(),
         category: $('item-category').value,
-        date,
-        location: $('location').value.trim(),
-        reporter: $('reporter').value.trim(),
-        email: $('email').value.trim(),
-        phone,
+        type: $('item-type').value,
         description: $('description').value.trim(),
-        status: 'active'
+        location: $('location').value.trim(),
+        date,
+        phone,
+        status: 'active',
+        reporter_name: $('reporter').value.trim(),
+        contact_email: $('email').value.trim()
     };
-
-    if (!item.name || !item.location || !item.reporter || !item.email || !item.description) {
+    if (!payload.name || !payload.location || !payload.reporter_name || !payload.contact_email || !payload.description) {
         toast('Please complete all required fields.');
         return;
     }
 
-    items.unshift(item);
-    try {
-        persist();
-    } catch (error) {
-        items.shift();
-        toast('Could not save in this browser. Check browser storage.');
+    const submit = $('form').querySelector('button[type="submit"]');
+    submit.disabled = true;
+    const { data, error } = await supabase.from('items').insert(payload).select().single();
+    submit.disabled = false;
+    if (error) {
+        console.error('Supabase insert error:', error);
+        toast(`Could not save report: ${error.message}`);
         return;
     }
-
+    items.unshift(normalizeItem(data));
     dlg.close();
     $('search').value = '';
     $('type').value = 'all';
@@ -196,31 +284,61 @@ $('form').addEventListener('submit', event => {
     $('status').value = 'active';
     render();
     $('browse').scrollIntoView({ behavior: 'smooth' });
-    toast('Report saved in this browser.');
-});
+    toast('Report saved to the shared Retrievo database.');
+}
 
-$('grid').addEventListener('click', event => {
+async function handleGridClick(event) {
     const button = event.target.closest('button[data-act]');
     if (!button) return;
-
     const item = items.find(record => record.id === button.dataset.id);
     if (!item) return;
 
     if (button.dataset.act === 'view') {
         alert(`${item.name}\n\nType: ${item.type.toUpperCase()}\nCategory: ${item.category}\nDate: ${dateText(item.date)}\nLocation: ${item.location}\n\nDescription: ${item.description}\n\nReported by: ${item.reporter}\nContact email: ${item.email}\nContact phone: ${item.phone || 'Not provided'}\n\nVerify ownership before returning an item.`);
-    } else if (button.dataset.act === 'return' &&
-        confirm(`Mark "${item.name}" as returned?`)) {
-        item.status = 'returned';
-        try {
-            persist();
-            render();
-            toast('Status updated.');
-        } catch {
-            item.status = 'active';
-            toast('Could not update this report.');
+    } else if (button.dataset.act === 'return' && item.user_id === currentUser?.id && confirm(`Mark "${item.name}" as returned?`)) {
+        const { error } = await supabase.from('items').update({ status: 'returned' }).eq('id', item.id).eq('user_id', currentUser.id);
+        if (error) {
+            toast(`Could not update report: ${error.message}`);
+            return;
         }
+        item.status = 'returned';
+        render();
+        toast('Status updated in the shared database.');
     }
+}
+
+['search', 'type', 'category', 'status'].forEach(id => {
+    $(id).addEventListener(id === 'search' ? 'input' : 'change', render);
 });
+['open-report', 'add-report'].forEach(id => $(id).addEventListener('click', () => openForm()));
+$('lost-btn').addEventListener('click', () => openForm('lost'));
+$('found-btn').addEventListener('click', () => openForm('found'));
+$('close').addEventListener('click', () => dlg.close());
+$('cancel').addEventListener('click', () => dlg.close());
+$('item-type').addEventListener('change', event => {
+    $('modal-title').textContent = event.target.value === 'lost' ? 'Report a lost item' : 'Report a found item';
+});
+$('form').addEventListener('submit', submitReport);
+$('grid').addEventListener('click', handleGridClick);
+$('auth-button').addEventListener('click', () => currentUser ? signOut() : openAuth('signin'));
+$('auth-switch').addEventListener('click', () => openAuth(authMode === 'signup' ? 'signin' : 'signup'));
+$('auth-close').addEventListener('click', () => authDlg.close());
+$('auth-form').addEventListener('submit', handleAuthSubmit);
 
 setDateLimits();
+updateAuthUI();
 render();
+supabase.auth.getSession().then(async ({ data, error }) => {
+    if (error) console.error('Session check failed:', error);
+    currentUser = data?.session?.user || null;
+    updateAuthUI();
+    await loadItems();
+});
+supabase.auth.onAuthStateChange((_event, session) => {
+    const nextUser = session?.user || null;
+    if (nextUser?.id !== currentUser?.id) {
+        currentUser = nextUser;
+        updateAuthUI();
+        loadItems();
+    }
+});

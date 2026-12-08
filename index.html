@@ -11,8 +11,7 @@
 <body>
     <header><a class="brand" href="#"><span class="mark">R</span><span><b>Retrievo</b><small>COLLEGE LOST &
                     FOUND</small></span></a>
-        <nav><a href="#browse">Browse items</a><a href="#how">How it works</a><button id="open-report">+ Report
-                item</button></nav>
+        <nav><a href="#browse">Browse items</a><a href="#how">How it works</a><span id="user-label" class="tiny" hidden></span><button id="auth-button" class="secondary">Sign in</button><button id="open-report">+ Report item</button></nav>
     </header>
     <main>
         <section class="hero">
@@ -133,13 +132,28 @@
                 <label class="wide">Description<textarea id="description" rows="3" required maxlength="500"
                         placeholder="Colour, brand, identifying details…"></textarea></label>
             </div>
-            <p class="note">Prototype: reports are saved in this browser only. Do not enter sensitive personal information.</p>
+            <p class="note" id="report-note">Sign in to submit a report. Do not enter sensitive personal information.</p>
             <div class="actions"><button type="button" class="secondary" id="cancel">Cancel</button><button
                     type="submit">Save report</button></div>
         </form>
     </dialog>
+    <dialog id="auth-modal">
+        <form id="auth-form">
+            <div class="modal-head">
+                <div><span class="eyebrow">CAMPUS COMMUNITY</span><h2 id="auth-title">Sign in to Retrievo</h2></div>
+                <button type="button" class="x" id="auth-close">×</button>
+            </div>
+            <div class="form-grid">
+                <label class="wide" id="auth-name-wrap" hidden>Full name<input id="auth-name" maxlength="70" autocomplete="name" placeholder="Your full name"></label>
+                <label class="wide">Email<input id="auth-email" type="email" required maxlength="120" autocomplete="email" placeholder="you@example.com"></label>
+                <label class="wide">Password<input id="auth-password" type="password" required minlength="6" autocomplete="current-password" placeholder="At least 6 characters"></label>
+            </div>
+            <p class="note">Use your own account. New accounts receive the Student role automatically.</p>
+            <div class="actions"><button type="button" class="secondary" id="auth-switch">New to Retrievo? Create an account</button><button type="submit" id="auth-submit">Sign in</button></div>
+        </form>
+    </dialog>
     <div id="toast"></div>
-    <script src="script.js"></script>
+    <script type="module" src="script.js"></script>
 </body>
 
 </html>
