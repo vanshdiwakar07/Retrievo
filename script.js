@@ -15,6 +15,59 @@ let currentUser = null;
 let items = [];
 let authMode = 'signin';
 let loading = false;
+let notifications = [];
+
+async function sendEventNotification(eventType, itemId = null) {
+    if (!currentUser) return;
+    try {
+        const { error } = await supabase.functions.invoke('notify-event', {
+            body: { event_type: eventType, item_id: itemId }
+        });
+        if (error) console.warn('Notification function:', error.message);
+    } catch (error) {
+        console.warn('Notification request failed:', error);
+    }
+}
+
+async function loadNotifications() {
+    if (!currentUser) {
+        notifications = [];
+        renderNotifications();
+        return;
+    }
+    const { data, error } = await supabase
+        .from('notifications')
+        .select('id,title,body,created_at,read_at')
+        .eq('user_id', currentUser.id)
+        .order('created_at', { ascending: false })
+        .limit(30);
+    if (error) {
+        console.warn('Could not load notifications:', error.message);
+        return;
+    }
+    notifications = data || [];
+    renderNotifications();
+}
+
+function renderNotifications() {
+    const unread = notifications.filter(note => !note.read_at).length;
+    $('notification-count').textContent = unread > 9 ? '9+' : unread;
+    $('notification-count').hidden = unread === 0;
+    $('notification-list').innerHTML = notifications.length
+        ? notifications.map(note => `<article class="notification-item ${note.read_at ? '' : 'unread'}" data-notification-id="${esc(note.id)}"><b>${esc(note.title)}</b><p>${esc(note.body)}</p><small>${new Date(note.created_at).toLocaleString()}</small></article>`).join('')
+        : '<p class="notification-empty">No notifications yet.</p>';
+}
+
+async function markNotificationRead(id) {
+    const { error } = await supabase.from('notifications')
+        .update({ read_at: new Date().toISOString() })
+        .eq('id', id).eq('user_id', currentUser.id);
+    if (!error) {
+        const note = notifications.find(item => item.id === id);
+        if (note) note.read_at = new Date().toISOString();
+        renderNotifications();
+    }
+}
 
 const icons = {
     'Electronics': '🎧', 'Books & Notes': '📚', 'Wallets & Cards': '👛',
@@ -137,6 +190,7 @@ function updateAuthUI() {
     $('auth-button').textContent = currentUser ? 'Sign out' : 'Sign in';
     $('user-label').textContent = currentUser ? (currentUser.email || 'Signed in') : 'Sign in to view campus reports';
     $('user-label').hidden = false;
+    $('notification-wrap').hidden = !currentUser;
     ['open-report', 'add-report', 'lost-btn', 'found-btn'].forEach(id => {
         $(id).disabled = !currentUser;
         $(id).title = currentUser ? '' : 'Sign in to report an item';
@@ -177,6 +231,8 @@ async function handleAuthSubmit(event) {
                 currentUser = data.user;
                 updateAuthUI();
                 await loadItems();
+                await sendEventNotification('signup');
+                await loadNotifications();
                 toast('Account created. Welcome to Retrievo!');
             } else {
                 toast('Account created. Check your email to confirm, then sign in.');
@@ -190,6 +246,8 @@ async function handleAuthSubmit(event) {
             updateAuthUI();
             await loadItems();
             toast('Signed in successfully.');
+            await sendEventNotification('login');
+            await loadNotifications();
         }
     } catch (error) {
         toast(error.message || 'Authentication failed.');
@@ -206,6 +264,8 @@ async function signOut() {
     }
     currentUser = null;
     items = [];
+    notifications = [];
+    renderNotifications();
     updateAuthUI();
     render();
     toast('You have signed out.');
@@ -285,6 +345,8 @@ async function submitReport(event) {
     render();
     $('browse').scrollIntoView({ behavior: 'smooth' });
     toast('Report saved to the shared Retrievo database.');
+    await sendEventNotification('report_created', data.id);
+    await loadNotifications();
 }
 
 async function handleGridClick(event) {
@@ -303,6 +365,8 @@ async function handleGridClick(event) {
         }
         item.status = 'returned';
         render();
+        await sendEventNotification('item_returned', item.id);
+        await loadNotifications();
         toast('Status updated in the shared database.');
     }
 }
@@ -325,6 +389,18 @@ $('auth-switch').addEventListener('click', () => openAuth(authMode === 'signup' 
 $('auth-close').addEventListener('click', () => authDlg.close());
 $('auth-form').addEventListener('submit', handleAuthSubmit);
 
+$('notification-button').addEventListener('click', async () => {
+    const panel = $('notification-panel');
+    panel.hidden = !panel.hidden;
+    $('notification-button').setAttribute('aria-expanded', String(!panel.hidden));
+    if (!panel.hidden) await loadNotifications();
+});
+$('notification-refresh').addEventListener('click', loadNotifications);
+$('notification-list').addEventListener('click', async event => {
+    const row = event.target.closest('[data-notification-id]');
+    if (row) await markNotificationRead(row.dataset.notificationId);
+});
+
 setDateLimits();
 updateAuthUI();
 render();
@@ -333,6 +409,7 @@ supabase.auth.getSession().then(async ({ data, error }) => {
     currentUser = data?.session?.user || null;
     updateAuthUI();
     await loadItems();
+    await loadNotifications();
 });
 supabase.auth.onAuthStateChange((_event, session) => {
     const nextUser = session?.user || null;
@@ -340,5 +417,6 @@ supabase.auth.onAuthStateChange((_event, session) => {
         currentUser = nextUser;
         updateAuthUI();
         loadItems();
+        loadNotifications();
     }
 });

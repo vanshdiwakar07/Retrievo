@@ -11,7 +11,15 @@
 <body>
     <header><a class="brand" href="#"><span class="mark">R</span><span><b>Retrievo</b><small>COLLEGE LOST &
                     FOUND</small></span></a>
-        <nav><a href="#browse">Browse items</a><a href="#how">How it works</a><span id="user-label" class="tiny" hidden></span><button id="auth-button" class="secondary">Sign in</button><button id="open-report">+ Report item</button></nav>
+        <nav><a href="#browse">Browse items</a><a href="#how">How it works</a><span id="user-label" class="tiny" hidden></span>
+            <div class="notification-wrap" id="notification-wrap" hidden>
+                <button id="notification-button" class="secondary notification-button" type="button" aria-label="Notifications" aria-expanded="false">🔔 <span id="notification-count" class="notification-count" hidden>0</span></button>
+                <div id="notification-panel" class="notification-panel" hidden>
+                    <div class="notification-head"><b>Notifications</b><button id="notification-refresh" class="secondary" type="button">Refresh</button></div>
+                    <div id="notification-list" class="notification-list"><p class="tiny">No notifications yet.</p></div>
+                </div>
+            </div>
+            <button id="auth-button" class="secondary">Sign in</button><button id="open-report">+ Report item</button></nav>
     </header>
     <main>
         <section class="hero">
